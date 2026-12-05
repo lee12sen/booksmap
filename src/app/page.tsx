@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import type {
   BookSearchResult,
   LibraryBookResult,
@@ -11,6 +11,25 @@ import {
   searchBooks,
 } from "@/services/book-search";
 import KakaoMap from "@/components/kakao-map";
+import {
+  createExposureId,
+  elapsedSince,
+  getExperimentUserId,
+  markTime,
+  trackExperimentEvent,
+} from "@/experiments/analytics";
+import {
+  getLibrarySortVariant,
+  sortLibraryResults,
+  type LibrarySortVariant,
+} from "@/experiments/library-sort";
+
+interface Exposure {
+  exposureId: string;
+  variant: LibrarySortVariant;
+  isbn13: string;
+  shownAt: number;
+}
 
 const statusLabels: Record<LoanStatus, string> = {
   available: "대출 가능",
@@ -35,9 +54,12 @@ export default function Home() {
   const [hasSearched, setHasSearched] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
   const [failedCount, setFailedCount] = useState(0);
+  // 현재 화면에 표시된 도서관 결과의 실험 노출 정보. 실험 대상이 아니면 비어 있다.
+  const exposureRef = useRef<Exposure | undefined>(undefined);
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    exposureRef.current = undefined;
     setHasSearched(true);
     setErrorMessage(undefined);
     setBooks([]);
@@ -58,6 +80,7 @@ export default function Home() {
   }
 
   async function handleBookSelect(book: BookSearchResult) {
+    exposureRef.current = undefined;
     setSelectedBook(book);
     setSelectedLibraryId(undefined);
     setErrorMessage(undefined);
@@ -66,13 +89,37 @@ export default function Home() {
 
     try {
       const availability = await searchBookAvailability(book.isbn13);
-      setResults(
+      const variant = getLibrarySortVariant(getExperimentUserId());
+      const sortedResults = sortLibraryResults(
         availability.results.map((result) => ({
           ...result,
           bookTitle: book.title,
         })),
+        variant,
       );
+      setResults(sortedResults);
       setFailedCount(availability.failedCount);
+
+      if (variant && sortedResults.length > 0) {
+        const exposure: Exposure = {
+          exposureId: createExposureId(),
+          variant,
+          isbn13: book.isbn13,
+          shownAt: markTime(),
+        };
+        exposureRef.current = exposure;
+        trackExperimentEvent({
+          type: "exposure",
+          exposureId: exposure.exposureId,
+          variant,
+          isbn13: book.isbn13,
+          resultCount: sortedResults.length,
+          availableCount: sortedResults.filter(
+            (result) => result.loanStatus === "available",
+          ).length,
+          failedCount: availability.failedCount,
+        });
+      }
     } catch (error) {
       setResults([]);
       setErrorMessage(
@@ -83,6 +130,28 @@ export default function Home() {
     } finally {
       setIsAvailabilityLoading(false);
     }
+  }
+
+  function handleLibrarySelect(libraryId: string, via: "list" | "map") {
+    setSelectedLibraryId(libraryId);
+
+    const exposure = exposureRef.current;
+    const index = results.findIndex((result) => result.libraryId === libraryId);
+    if (!exposure || index < 0) {
+      return;
+    }
+
+    trackExperimentEvent({
+      type: "library_select",
+      exposureId: exposure.exposureId,
+      variant: exposure.variant,
+      isbn13: exposure.isbn13,
+      libraryId,
+      loanStatus: results[index].loanStatus,
+      rank: index + 1,
+      via,
+      msSinceExposure: elapsedSince(exposure.shownAt),
+    });
   }
 
   return (
@@ -159,6 +228,7 @@ export default function Home() {
                 <button
                   className="shrink-0 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
                   onClick={() => {
+                    exposureRef.current = undefined;
                     setSelectedBook(undefined);
                     setResults([]);
                     setSelectedLibraryId(undefined);
@@ -222,7 +292,7 @@ export default function Home() {
                       : "border-slate-200 hover:border-blue-300 hover:bg-slate-50"
                   }`}
                   key={result.libraryId}
-                  onClick={() => setSelectedLibraryId(result.libraryId)}
+                  onClick={() => handleLibrarySelect(result.libraryId, "list")}
                   type="button"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -242,7 +312,7 @@ export default function Home() {
           <KakaoMap
             results={results}
             selectedLibraryId={selectedLibraryId}
-            onSelectLibrary={setSelectedLibraryId}
+            onSelectLibrary={(libraryId) => handleLibrarySelect(libraryId, "map")}
           />
         </section>
       </div>

@@ -64,6 +64,26 @@ npm run typecheck
 npm run build
 ```
 
+## A/B 실험: 도서관 결과 정렬
+
+Lean Startup 실습([oss-week13-Lean-Startup](https://github.com/lee12sen/oss-week13-Lean-Startup))의 A/B 테스트입니다. 실험 설계는 그 레포의 `docs/04-ab-experiment-design.md`에 있습니다.
+
+| 그룹 | 도서관 결과 순서 |
+| --- | --- |
+| A (대조군) | 대출 상태 API 응답 순서 그대로 |
+| B (실험군) | 대출 가능 → 상태 확인 필요 → 대출 중 (같은 상태 안에서는 원래 순서 유지) |
+
+- **그룹 배정**: 브라우저마다 만든 익명 ID의 해시로 50:50 배정하며, 같은 브라우저는 항상 같은 그룹입니다. ([src/experiments/library-sort.ts](./src/experiments/library-sort.ts))
+- **킬 스위치**: `.env.local`에 `NEXT_PUBLIC_EXPERIMENT_ENABLED=false`를 넣고 다시 빌드하면 모두 A를 보고 이벤트도 기록하지 않습니다.
+- **이벤트**: 도서관 결과가 처음 표시될 때 `exposure`, 목록이나 지도에서 도서관을 고를 때 `library_select`를 기록합니다. 서버는 `.experiment/events.jsonl`(커밋하지 않음, `EXPERIMENT_EVENTS_FILE`로 경로 변경)에 한 줄씩 저장하고, 브라우저 localStorage에도 사본을 남깁니다.
+- **시뮬레이션 트래픽**: `http://localhost:3000/?uid=P01-001`처럼 접속하면 사용자 ID가 고정되고 이벤트의 `source`가 `simulation`으로 기록됩니다.
+
+브라우저에 남은 사본은 개발자 도구 콘솔에서 꺼낼 수 있습니다.
+
+```js
+copy(localStorage.getItem("booksmap:experiment-events"))
+```
+
 ## DORA 지표 워크플로우
 
 DORA 4대 지표는 GitHub Actions와 GitHub Deployment·Issue 데이터를 이용해 측정합니다.
