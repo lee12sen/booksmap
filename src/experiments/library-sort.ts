@@ -7,8 +7,10 @@ export type LibrarySortVariant = "A" | "B";
 
 export const librarySortExperiment = {
   key: "library-sort",
-  // 운영 플래그(킬 스위치): "false"면 모든 사용자에게 A를 보여주고 이벤트를 기록하지 않는다.
-  enabled: process.env.NEXT_PUBLIC_EXPERIMENT_ENABLED !== "false",
+  // 운영 플래그: "true"일 때만 실험을 켠다. 그 외에는 모든 사용자에게 A를 보여주고 이벤트를 기록하지 않는다.
+  // 1차 실험에서 유의한 차이가 없어 A를 유지하기로 했으므로 기본값은 꺼짐이다.
+  // (oss-week13-Lean-Startup decisions/ADR-004)
+  enabled: process.env.NEXT_PUBLIC_EXPERIMENT_ENABLED === "true",
   // 실험 참여 비율(%). 비율 밖의 사용자는 A를 보고 이벤트도 기록하지 않는다.
   rollout: 100,
 };
